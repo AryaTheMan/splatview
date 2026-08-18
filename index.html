@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SplatView — Gaussian Splat Viewer</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Syne:wght@400;500;600;700&display=swap');
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#09090e;--surface:#111118;--panel:#16161f;
+  --border:rgba(255,255,255,0.07);--border2:rgba(255,255,255,0.14);
+  --accent:#6c63ff;--accent2:#00d4aa;
+  --text:#e8e8f0;--muted:#7070a0;
+  --danger:#ff4f6e;--warn:#f5a623;--ok:#00d4aa;
+  --mono:'JetBrains Mono',monospace;--ui:'Syne',sans-serif;
+}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--ui)}
+#app{display:flex;flex-direction:column;height:100vh}
+/* TOPBAR */
+#topbar{display:flex;align-items:center;gap:12px;padding:0 16px;height:50px;flex-shrink:0;background:var(--surface);border-bottom:1px solid var(--border);z-index:100}
+.logo{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:700;letter-spacing:-.3px}
+.logo-icon{width:26px;height:26px;border-radius:6px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:flex;align-items:center;justify-content:center;font-size:13px}
+.sep{width:1px;height:22px;background:var(--border)}
+.btn{display:inline-flex;align-items:center;gap:6px;padding:0 12px;height:32px;border-radius:8px;border:1px solid var(--border);background:transparent;color:var(--text);font-family:var(--ui);font-size:12px;font-weight:500;cursor:pointer;transition:all .15s;white-space:nowrap}
+.btn:hover{border-color:var(--border2);background:rgba(255,255,255,.04)}
+.btn.p{background:var(--accent);border-color:transparent;color:#fff}
+.btn.p:hover{background:#7c74ff}
+.topbar-r{margin-left:auto;display:flex;align-items:center;gap:8px}
+#fname{font-family:var(--mono);font-size:11px;color:var(--muted);padding:3px 9px;background:var(--panel);border-radius:5px;border:1px solid var(--border);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--muted);transition:background .3s;flex-shrink:0}
+.dot.loading{background:var(--warn);animation:blink 1s infinite}.dot.ready{background:var(--ok)}.dot.error{background:var(--danger)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+/* LAYOUT */
+#main{display:flex;flex:1;overflow:hidden}
+/* SIDEBAR */
+#sidebar{width:248px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow-y:auto;overflow-x:hidden;transition:width .22s ease}
+#sidebar.off{width:0;overflow:hidden}
+.ss{padding:14px;border-bottom:1px solid var(--border)}
+.slabel{font-size:9px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--muted);margin-bottom:11px}
+.cr{display:flex;align-items:center;gap:9px;margin-bottom:9px}
+.cr label{font-size:11px;color:var(--muted);width:72px;flex-shrink:0}
+.cr .v{font-size:11px;font-family:var(--mono);color:var(--accent2);width:36px;text-align:right}
+input[type=range]{flex:1;-webkit-appearance:none;height:3px;border-radius:2px;background:rgba(255,255,255,.1);outline:none;cursor:pointer}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;background:var(--accent);cursor:pointer}
+.tr{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+.tr label{font-size:11px;color:var(--muted)}
+.tog{width:30px;height:17px;border-radius:9px;background:rgba(255,255,255,.1);border:none;cursor:pointer;position:relative;transition:background .2s;flex-shrink:0}
+.tog.on{background:var(--accent)}.tog::after{content:'';position:absolute;top:3px;left:3px;width:11px;height:11px;border-radius:50%;background:#fff;transition:transform .2s}.tog.on::after{transform:translateX(13px)}
+.sg{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.sc{background:var(--panel);border-radius:8px;border:1px solid var(--border);padding:9px}
+.sc .sl{font-size:9px;color:var(--muted);margin-bottom:3px}.sc .sv{font-family:var(--mono);font-size:15px;font-weight:500}
+.cp{display:flex;gap:7px;flex-wrap:wrap}
+.cpb{width:26px;height:26px;border-radius:6px;border:2px solid transparent;cursor:pointer;transition:transform .1s}.cpb:hover{transform:scale(1.1)}.cpb.on{border-color:#fff}
+.hr{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}.hr span{font-size:11px;color:var(--muted)}
+.kbd{display:inline-flex;align-items:center;background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:2px 6px;font-family:var(--mono);font-size:9px;color:var(--muted)}
+select{flex:1;background:var(--panel);border:1px solid var(--border);color:var(--text);font-family:var(--ui);font-size:12px;padding:5px 9px;border-radius:8px;outline:none}
+/* VIEWPORT */
+#vp{flex:1;position:relative;overflow:hidden;background:#000}
+#c{display:block;width:100%;height:100%;touch-action:none}
+/* DROP */
+#drop{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:10;background:#000;transition:opacity .35s}
+#drop.gone{opacity:0;pointer-events:none}#drop.over{background:rgba(108,99,255,.06)}
+.di{width:68px;height:68px;border-radius:16px;background:rgba(108,99,255,.12);border:2px dashed rgba(108,99,255,.35);display:flex;align-items:center;justify-content:center;font-size:26px}
+.dt{font-size:20px;font-weight:600}.ds{font-size:13px;color:var(--muted);text-align:center;line-height:1.65}
+.dff{display:flex;gap:7px;flex-wrap:wrap;justify-content:center}
+.df{font-family:var(--mono);font-size:10px;background:var(--panel);border:1px solid var(--border);color:var(--muted);padding:3px 9px;border-radius:5px}
+/* PROGRESS */
+#prog{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:20}
+.pb{background:var(--panel);border-radius:12px;border:1px solid var(--border);padding:28px 36px;display:flex;flex-direction:column;align-items:center;gap:14px;min-width:270px}
+.pt{font-size:14px;font-weight:600}.ps{font-size:12px;color:var(--muted);font-family:var(--mono)}
+.pw{width:100%;height:3px;background:rgba(255,255,255,.1);border-radius:2px;overflow:hidden}
+.pp{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .2s}
+/* HUD */
+#hud{position:absolute;top:14px;right:14px;display:flex;flex-direction:column;gap:7px;z-index:5}
+.hb{width:34px;height:34px;border-radius:8px;background:rgba(9,9,14,.82);border:1px solid var(--border);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:13px;transition:all .15s;backdrop-filter:blur(8px)}
+.hb:hover{border-color:var(--border2)}
+#fps-el{position:absolute;bottom:14px;left:14px;font-family:var(--mono);font-size:10px;color:rgba(255,255,255,.3);z-index:5;pointer-events:none}
+#caminf{position:absolute;bottom:14px;right:14px;font-family:var(--mono);font-size:10px;color:rgba(255,255,255,.28);text-align:right;z-index:5;pointer-events:none;line-height:1.8}
+#stog{position:absolute;left:0;top:50%;transform:translateY(-50%);width:16px;height:44px;background:var(--surface);border:1px solid var(--border);border-left:none;border-radius:0 5px 5px 0;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--muted);z-index:50;transition:all .15s}
+#stog:hover{color:var(--text)}
+#toast{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:9px 16px;font-size:12px;z-index:200;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#toast.on{opacity:1}
+#errmsg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);background:rgba(255,79,110,.1);border:1px solid rgba(255,79,110,.3);border-radius:12px;padding:18px 26px;font-size:13px;color:var(--danger);text-align:center;z-index:30;display:none;max-width:380px;line-height:1.6}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:2px}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="topbar">
+  <div class="logo"><div class="logo-icon">✦</div>SplatView</div>
+  <div class="sep"></div>
+  <button class="btn p" onclick="openFile()">
+    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+    Open Splat
+  </button>
+  <button class="btn" onclick="loadDemo()">
+    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+    Demo Scene
+  </button>
+  <div class="topbar-r">
+    <div id="dot" class="dot"></div>
+    <div id="fname">No file loaded</div>
+  </div>
+</div>
+<div id="main">
+<div id="sidebar">
+  <div class="ss">
+    <div class="slabel">Scene Stats</div>
+    <div class="sg">
+      <div class="sc"><div class="sl">Gaussians</div><div class="sv" id="s-cnt">—</div></div>
+      <div class="sc"><div class="sl">Render ms</div><div class="sv" id="s-ms">—</div></div>
+      <div class="sc"><div class="sl">FPS</div><div class="sv" id="s-fps">—</div></div>
+      <div class="sc"><div class="sl">Format</div><div class="sv" id="s-fmt" style="font-size:11px">—</div></div>
+    </div>
+  </div>
+  <div class="ss">
+    <div class="slabel">Rendering</div>
+    <div class="cr"><label>Splat Scale</label><input type="range" id="r-sz" min="0.01" max="4" step="0.01" value="1"><span class="v" id="v-sz">1.00</span></div>
+    <div class="cr"><label>Opacity</label><input type="range" id="r-op" min="0.0" max="1" step="0.01" value="1"><span class="v" id="v-op">1.00</span></div>
+    <div class="cr"><label>Exposure</label><input type="range" id="r-ex" min="0.1" max="4" step="0.05" value="1"><span class="v" id="v-ex">1.00</span></div>
+  </div>
+  <div class="ss">
+    <div class="slabel">Post Processing</div>
+    <div class="cr"><label>Tone Map</label>
+      <select id="r-tone"><option value="0">Linear</option><option value="1" selected>ACES</option><option value="2">Reinhard</option></select>
+    </div>
+    <div class="cr"><label>Gamma</label><input type="range" id="r-gam" min="1.0" max="3.0" step="0.05" value="2.2"><span class="v" id="v-gam">2.20</span></div>
+    <div class="cr"><label>Contrast</label><input type="range" id="r-con" min="0.5" max="2.0" step="0.05" value="1"><span class="v" id="v-con">1.00</span></div>
+    <div class="cr"><label>Saturation</label><input type="range" id="r-sat" min="0.0" max="2.0" step="0.05" value="1"><span class="v" id="v-sat">1.00</span></div>
+  </div>
+  <div class="ss">
+    <div class="slabel">Display</div>
+    <div class="tr"><label>Depth sort</label><button class="tog on" id="t-sort" onclick="togOpt(this,'sort')"></button></div>
+    <div class="tr"><label>Grid floor</label><button class="tog" id="t-grid" onclick="togOpt(this,'grid')"></button></div>
+    <div class="tr"><label>Axes gizmo</label><button class="tog" id="t-axes" onclick="togOpt(this,'axes')"></button></div>
+  </div>
+  <div class="ss">
+    <div class="slabel">Background</div>
+    <div class="cp">
+      <div class="cpb on" style="background:#000" onclick="setBg('#000',this)"></div>
+      <div class="cpb" style="background:#111827" onclick="setBg('#111827',this)"></div>
+      <div class="cpb" style="background:#1e1b4b" onclick="setBg('#1e1b4b',this)"></div>
+      <div class="cpb" style="background:#f8f8f5" onclick="setBg('#f8f8f5',this)"></div>
+      <div class="cpb" style="background:#e0f2fe" onclick="setBg('#e0f2fe',this)"></div>
+      <div class="cpb" style="background:#2c1a3e" onclick="setBg('#2c1a3e',this)"></div>
+    </div>
+  </div>
+  <div class="ss">
+    <div class="slabel">Camera</div>
+    <div class="cr"><label>FOV</label><input type="range" id="r-fov" min="20" max="110" step="1" value="45"><span class="v" id="v-fov">45°</span></div>
+    <div class="cr"><label>Speed</label><input type="range" id="r-spd" min="0.1" max="10" step="0.1" value="1"><span class="v" id="v-spd">1.0</span></div>
+    <button class="btn" style="width:100%;justify-content:center;margin-top:6px" onclick="resetCam()">↺ Reset Camera</button>
+  </div>
+  <div class="ss">
+    <div class="slabel">Controls</div>
+    <div class="hr"><span>Orbit</span><span class="kbd">LMB drag</span></div>
+    <div class="hr"><span>Pan</span><span class="kbd">RMB / Shift+drag</span></div>
+    <div class="hr"><span>Zoom</span><span class="kbd">Scroll / Pinch</span></div>
+    <div class="hr"><span>Fly</span><span class="kbd">W A S D  E Q</span></div>
+    <div class="hr"><span>Reset</span><span class="kbd">R</span></div>
+    <div class="hr"><span>Screenshot</span><span class="kbd">P</span></div>
+  </div>
+</div>
+<div id="vp">
+  <div id="stog" onclick="toggleSB()">‹</div>
+  <canvas id="c"></canvas>
+  <div id="drop">
+    <div class="di">✦</div>
+    <div class="dt">SplatView</div>
+    <div class="ds">High-fidelity Gaussian Splat Renderer<br>Drag and drop your file to begin</div>
+    <div class="dff"><span class="df">.splat</span><span class="df">.ply</span><span class="df">.ksplat</span></div>
+    <button class="btn p" onclick="openFile()">Browse Files</button>
+    <div style="font-size:11px;color:var(--muted)">or click Demo Scene above</div>
+  </div>
+  <div id="prog">
+    <div class="pb">
+      <div class="pt">Loading Scene</div>
+      <div class="ps" id="p-lbl">Parsing…</div>
+      <div class="pw"><div class="pp" id="p-bar" style="width:0%"></div></div>
+    </div>
+  </div>
+  <div id="errmsg"></div>
+  <div id="hud">
+    <button class="hb" onclick="resetCam()" title="Reset (R)">⌖</button>
+    <button class="hb" onclick="screenshot()" title="Screenshot (P)">📷</button>
+    <button class="hb" onclick="toggleFS()" title="Fullscreen">⛶</button>
+  </div>
+  <div id="fps-el">— fps</div>
+  <div id="caminf"></div>
+</div>
+</div>
+</div>
+<div id="toast"></div>
+<input type="file" id="fi" accept=".splat,.ply,.ksplat" style="display:none" onchange="onFileInput(event)">
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// SplatView — correct EWA Gaussian Splat renderer
+// Key: pre-compute 3D covariance, project via Jacobian in VS,
+//      evaluate Gaussian in FS via conic form, standard blend
+// ═══════════════════════════════════════════════════════════
+
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl2', {antialias:false, alpha:false, preserveDrawingBuffer:true, powerPreference:'high-performance'});
+if (!gl) { document.getElementById('errmsg').textContent='⚠ WebGL2 not supported'; document.getElementById('errmsg').style.display='block'; }
+
+// ── settings ──────────────────────────────────────────────
+const OPT = {
+  splatSz:1.0, opacity:1.0, exposure:1.0,
+  tone:1, gamma:2.2, contrast:1.0, sat:1.0,
+  fov:45, camSpd:1.0,
+  sort:true, grid:false, axes:false,
+  bgR:0, bgG:0, bgB:0
+};
+
+// ── camera ────────────────────────────────────────────────
+const CAM = { theta:0, phi:0.3, radius:5, tx:0, ty:0, tz:0 };
+let camPos=[0,0,5], projMat=null, viewMat=null;
+
+// ── scene data ────────────────────────────────────────────
+// Per splat layout (STRIDE=10 floats):
+//  0:x 1:y 2:z  3:c0 4:c1 5:c2 6:c3 7:c4 8:c5  9:packed_color (rgba as 4 bytes)
+// Actually we'll store rgba as 4 separate floats → STRIDE=13
+const STRIDE = 13; // x y z  cov[6]  r g b a
+let sceneData  = null; // Float32Array, original order
+let sortedData = null; // Float32Array, sorted copy uploaded to GPU
+let nSplats = 0;
+let sortIdx = null;
+let loaded = false;
+let needUpload = false;
+
+// ── GL objects ────────────────────────────────────────────
+let prog = null, gridProg = null, axesProg = null;
+let splatBuf = null;
+let uLoc = {};   // uniform locations cached once
+let aLoc = {};   // attribute locations cached once
+
+// ── perf ──────────────────────────────────────────────────
+let fpsFrames=0, fpsLast=0, fpsCur=0;
+let mouse={down:false,btn:0,lx:0,ly:0};
+let keys={};
+let lastSortTime=0, lastSortCam=[0,0,0];
+let sortRunning=false, sortQueued=false;
+let sbOpen=true;
+let pinch0=0;
+
+// ─────────────────────────────────────────────────────────
+// VERTEX SHADER
+// Each splat is rendered as 1 instanced quad (4 verts via TRIANGLE_STRIP).
+// We compute the 2D EWA covariance, eigen-decompose it, build a tight
+// bounding quad in screen space, then pass the conic to the fragment shader.
+// ─────────────────────────────────────────────────────────
+const VS_SRC = `#version 300 es
+precision highp float;
+
+// instanced per-splat data
+in vec3  aPos;     // world xyz
+in vec3  aCovA;    // 3D cov upper-tri: [c00, c01, c02]
+in vec3  aCovB;    // [c11, c12, c22]
+in vec4  aRGBA;    // r g b a  [0..1]
+
+uniform mat4  uView;
+uniform mat4  uProj;
+uniform vec2  uRes;      // viewport pixels
+uniform float uSplatSz;  // global splat scale
+uniform float uOpacity;
+
+out  vec4  vRGBA;
+out  vec2  vUV;      // quad corner, used as 2D offset for Gaussian eval
+out  vec3  vConic;   // inverse-cov conic (a, b, c) so eval = exp(-0.5*(a*u²+2b*uv+c*v²))
+
+void main(){
+  // TRIANGLE_STRIP corners: BL BR TL TR
+  const vec2 QUAD[4] = vec2[](vec2(-1,-1),vec2(1,-1),vec2(-1,1),vec2(1,1));
+  int qi = gl_VertexID & 3;
+
+  // ── view-space position ──────────────────────────────
+  vec4 vp4 = uView * vec4(aPos, 1.0);
+  float tz = vp4.z;
+  if (tz >= -0.1) { gl_Position = vec4(0,0,2,1); return; }
+
+  // ── focal lengths in pixels ──────────────────────────
+  float fx = uProj[0][0] * uRes.x * 0.5;
+  float fy = uProj[1][1] * uRes.y * 0.5;
+  float tx = vp4.x, ty = vp4.y;
+  float iz  = 1.0 / tz;
+  float iz2 = iz * iz;
+
+  // ── Jacobian J (column-major mat3, 3rd col unused) ───
+  mat3 J = mat3(
+    fx*iz,        0.0,  0.0,
+    0.0,          fy*iz, 0.0,
+    -fx*tx*iz2,  -fy*ty*iz2, 0.0
+  );
+
+  // ── upper-left 3×3 of view matrix ────────────────────
+  mat3 W = mat3(uView[0].xyz, uView[1].xyz, uView[2].xyz);
+  mat3 T = J * W;
+
+  // ── 3D covariance matrix Σ ────────────────────────────
+  mat3 Sig = mat3(
+    aCovA.x, aCovA.y, aCovA.z,
+    aCovA.y, aCovB.x, aCovB.y,
+    aCovA.z, aCovB.y, aCovB.z
+  );
+
+  // ── project: Σ2D = T·Σ·Tᵀ (pixel-space covariance) ──
+  mat3 cov2d = T * Sig * transpose(T);
+
+  // 2×2 upper-left + EWA low-pass filter
+  float A = cov2d[0][0] + 0.3;
+  float B = cov2d[1][0];   // off-diagonal (symmetric)
+  float C = cov2d[1][1] + 0.3;
+
+  // ── eigendecompose 2×2 → ellipse semi-axes ───────────
+  float tr   = A + C;
+  float det  = max(A*C - B*B, 1e-6);
+  float sq   = sqrt(max(0.01, 0.25*tr*tr - det));
+  float lam1 = 0.5*tr + sq;
+  float lam2 = max(0.5*tr - sq, 0.0);
+
+  // Clamp to avoid degenerate/huge splats
+  float rad1 = min(uSplatSz * 3.0 * sqrt(lam1), 1024.0);
+  float rad2 = min(uSplatSz * 3.0 * sqrt(lam2), 1024.0);
+
+  // Eigenvector of lam1 → major axis direction
+  vec2 ev1 = (abs(B) > 0.0001)
+    ? normalize(vec2(lam1 - C, B))
+    : (A > C ? vec2(1,0) : vec2(0,1));
+  vec2 ev2 = vec2(-ev1.y, ev1.x);  // minor axis (perpendicular)
+
+  // ── pixel-space offset for this quad corner ──────────
+  // THIS is what we pass to the fragment — the actual pixel offset
+  // from the splat centre, in screen-pixel units.
+  // The conic (inverse of Σ2D) operates in the same pixel units.
+  vec2 pixOff = QUAD[qi].x * rad1 * ev1
+              + QUAD[qi].y * rad2 * ev2;
+
+  // ── output position in clip space ────────────────────
+  vec4 clip = uProj * vp4;
+  // pixOff in pixels → NDC offset: multiply by 2/res, then by w for clip
+  gl_Position = clip + vec4((pixOff / (uRes * 0.5)) * clip.w, 0.0, 0.0);
+
+  // ── pass pixel-offset to fragment for Gaussian eval ──
+  // vUV = pixel-space offset (NOT the ±1 quad coord).
+  // The conic (a,b,c) is the inverse of [[A,B],[B,C]] in pixel units,
+  // so exp(-0.5*(a*dx²+2b*dx*dy+c*dy²)) gives the correct falloff.
+  vUV = pixOff;
+
+  // ── conic = inverse of 2D covariance ─────────────────
+  float idet = 1.0 / det;
+  vConic = vec3(C * idet, -B * idet, A * idet);
+
+  vRGBA = vec4(aRGBA.rgb, aRGBA.a * uOpacity);
+}
+`;
+
+// ─────────────────────────────────────────────────────────
+// FRAGMENT SHADER
+// Evaluates the 2D Gaussian at each pixel using the conic,
+// applies exposure / tone mapping / gamma, outputs RGBA.
+// ─────────────────────────────────────────────────────────
+const FS_SRC = `#version 300 es
+precision highp float;
+
+in  vec4 vRGBA;
+in  vec2 vUV;     // pixel-space offset from splat centre (dx, dy in pixels)
+in  vec3 vConic;  // inverse-cov (a,b,c): eval = exp(-0.5*(a*dx²+2b*dx*dy+c*dy²))
+
+uniform float uExposure;
+uniform int   uTone;
+uniform float uGamma;
+uniform float uContrast;
+uniform float uSat;
+
+out vec4 oColor;
+
+vec3 aces(vec3 x){float a=2.51,b=.03,c=2.43,d=.59,e=.14;return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.,1.);}
+vec3 reinhard(vec3 x){return x/(1.+x);}
+vec3 saturate3(vec3 col,float s){float luma=dot(col,vec3(.2126,.7152,.0722));return mix(vec3(luma),col,s);}
+
+void main(){
+  // vUV is the pixel-space offset (dx,dy) interpolated across the quad.
+  // vConic is inverse of the 2D covariance in pixel units.
+  // The quadratic form gives the 2D Gaussian exponent — this makes
+  // every splat an ellipse whose shape exactly matches its covariance.
+  float dx = vUV.x, dy = vUV.y;
+  float power = -0.5 * (vConic.x*dx*dx + 2.0*vConic.y*dx*dy + vConic.z*dy*dy);
+  if (power > 0.0) discard;
+  float alpha = exp(power) * vRGBA.a;
+  if (alpha < 0.003) discard;
+  alpha = min(alpha, 0.999);
+
+  vec3 col = vRGBA.rgb * uExposure;
+  col = clamp(((col - 0.5) * uContrast) + 0.5, 0.0, 1.0);
+  col = saturate3(col, uSat);
+  if      (uTone == 1) col = aces(col);
+  else if (uTone == 2) col = reinhard(col);
+  col = pow(max(col, vec3(0.0)), vec3(1.0 / max(uGamma, 0.01)));
+
+  oColor = vec4(col * alpha, alpha);  // pre-multiplied alpha
+}
+`;
+
+// grid
+const GRID_VS=`#version 300 es
+precision mediump float;
+uniform mat4 uView,uProj;
+void main(){
+  int li=gl_VertexID/2, e=gl_VertexID%2, ax=li/41, n=li%41;
+  float t=float(n-20),ext=float(e)*40.-20.;
+  vec3 p = ax==0 ? vec3(ext,0,t) : vec3(t,0,ext);
+  gl_Position=uProj*uView*vec4(p,1);
+}`;
+const GRID_FS=`#version 300 es
+precision mediump float;
+out vec4 c;void main(){c=vec4(1,1,1,.06);}`;
+const AXES_VS=`#version 300 es
+precision mediump float;
+uniform mat4 uView,uProj;out vec3 vc;
+void main(){
+  int ax=gl_VertexID/2,e=gl_VertexID%2;
+  vec3[3] e3=vec3[](vec3(1,0,0),vec3(0,1,0),vec3(0,0,1));
+  vec3[3] c3=vec3[](vec3(1,.2,.2),vec3(.2,1,.2),vec3(.2,.2,1));
+  gl_Position=uProj*uView*vec4(e==0?vec3(0):e3[ax],1);vc=c3[ax];
+}`;
+const AXES_FS=`#version 300 es
+precision mediump float;in vec3 vc;out vec4 c;void main(){c=vec4(vc,1);}`;
+
+// ─── helpers ──────────────────────────────────────────────
+const norm3=(v)=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)};
+const add3=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const sub3=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const scl3=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const dot3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+
+function mkLookAt(eye,center,up){
+  const f=norm3(sub3(center,eye)),r=norm3(cross(f,up)),u=cross(r,f);
+  return new Float32Array([r[0],u[0],-f[0],0,r[1],u[1],-f[1],0,r[2],u[2],-f[2],0,-dot3(r,eye),-dot3(u,eye),dot3(f,eye),1]);
+}
+function mkPersp(fovDeg,asp,n,f){
+  const t=1/Math.tan(fovDeg*Math.PI/360),nf=1/(n-f);
+  return new Float32Array([t/asp,0,0,0,0,t,0,0,0,0,(f+n)*nf,-1,0,0,2*f*n*nf,0]);
+}
+
+function mkShader(type,src){
+  const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function mkProg(vs,fs){
+  const p=gl.createProgram();
+  gl.attachShader(p,mkShader(gl.VERTEX_SHADER,vs));
+  gl.attachShader(p,mkShader(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
+  return p;
+}
+
+// ─── covariance from quaternion+scale ─────────────────────
+function cov3d(qx,qy,qz,qw, sx,sy,sz){
+  const l=Math.hypot(qx,qy,qz,qw)||1;
+  qx/=l;qy/=l;qz/=l;qw/=l;
+  const r00=1-2*(qy*qy+qz*qz),r01=2*(qx*qy-qz*qw),r02=2*(qx*qz+qy*qw);
+  const r10=2*(qx*qy+qz*qw),r11=1-2*(qx*qx+qz*qz),r12=2*(qy*qz-qx*qw);
+  const r20=2*(qx*qz-qy*qw),r21=2*(qy*qz+qx*qw),r22=1-2*(qx*qx+qy*qy);
+  const m0=r00*sx,m1=r10*sx,m2=r20*sx;
+  const m3=r01*sy,m4=r11*sy,m5=r21*sy;
+  const m6=r02*sz,m7=r12*sz,m8=r22*sz;
+  return [m0*m0+m3*m3+m6*m6, m0*m1+m3*m4+m6*m7, m0*m2+m3*m5+m6*m8,
+          m1*m1+m4*m4+m7*m7, m1*m2+m4*m5+m7*m8, m2*m2+m5*m5+m8*m8];
+}
+
+// ─── parse .splat binary (32 bytes/splat) ─────────────────
+async function parseSplat(buf){
+  const n=Math.floor(buf.byteLength/32),dv=new DataView(buf);
+  const d=new Float32Array(n*STRIDE);
+  for(let i=0;i<n;i++){
+    const b=i*32;
+    const x=dv.getFloat32(b,true),y=dv.getFloat32(b+4,true),z=dv.getFloat32(b+8,true);
+    const sx=Math.exp(dv.getFloat32(b+12,true)),sy=Math.exp(dv.getFloat32(b+16,true)),sz=Math.exp(dv.getFloat32(b+20,true));
+    const r=dv.getUint8(b+24)/255,g=dv.getUint8(b+25)/255,bv=dv.getUint8(b+26)/255,a=dv.getUint8(b+27)/255;
+    const qx=(dv.getUint8(b+28)-128)/128,qy=(dv.getUint8(b+29)-128)/128,qz=(dv.getUint8(b+30)-128)/128,qw=(dv.getUint8(b+31)-128)/128;
+    const c=cov3d(qx,qy,qz,qw,sx,sy,sz),o=i*STRIDE;
+    d[o]=x;d[o+1]=y;d[o+2]=z;
+    d[o+3]=c[0];d[o+4]=c[1];d[o+5]=c[2];d[o+6]=c[3];d[o+7]=c[4];d[o+8]=c[5];
+    d[o+9]=r;d[o+10]=g;d[o+11]=bv;d[o+12]=a;
+    if(i%80000===0){setProg(`Parsing… ${Math.round(i/n*65+5)}%`,5+i/n*65);await yld();}
+  }
+  return{d,n};
+}
+
+// ─── parse .ply ───────────────────────────────────────────
+async function parsePLY(buf){
+  const hdr=new TextDecoder().decode(new Uint8Array(buf,0,Math.min(16384,buf.byteLength)));
+  const lines=hdr.split('\n');
+  let nVerts=0,props=[],hEnd=0;
+  for(let i=0;i<lines.length;i++){
+    const l=lines[i].trim();
+    if(l.startsWith('element vertex'))nVerts=parseInt(l.split(' ')[2]);
+    if(l.startsWith('property'))props.push({t:l.split(' ')[1],n:l.split(' ')[2]});
+    if(l==='end_header'){
+      // find byte position of end_header\n
+      const bytes=new Uint8Array(buf);
+      const marker=[101,110,100,95,104,101,97,100,101,114]; // 'end_header'
+      outer:for(let j=0;j<bytes.length-11;j++){
+        for(let k=0;k<10;k++)if(bytes[j+k]!==marker[k])continue outer;
+        hEnd=j+10;while(bytes[hEnd]===10||bytes[hEnd]===13)hEnd++;break;
+      }
+      break;
+    }
+  }
+  let stride=0;const pm={};
+  for(const p of props){pm[p.n]={o:stride,t:p.t};stride+=p.t==='float'?4:p.t==='uchar'?1:4;}
+  const dv=new DataView(buf,hEnd);
+  const SH0=0.28209479177;
+  const d=new Float32Array(nVerts*STRIDE);
+  const gf=(i,n)=>{const p=pm[n];return p?dv.getFloat32(i*stride+p.o,true):0;};
+  for(let i=0;i<nVerts;i++){
+    const x=gf(i,'x'),y=gf(i,'y'),z=gf(i,'z');
+    const sx=Math.exp(gf(i,'scale_0')||0),sy=Math.exp(gf(i,'scale_1')||0),sz=Math.exp(gf(i,'scale_2')||0);
+    const qw=gf(i,'rot_0'),qx=gf(i,'rot_1'),qy=gf(i,'rot_2'),qz=gf(i,'rot_3');
+    const fr=Math.max(0,Math.min(1,0.5+SH0*gf(i,'f_dc_0')));
+    const fg=Math.max(0,Math.min(1,0.5+SH0*gf(i,'f_dc_1')));
+    const fb=Math.max(0,Math.min(1,0.5+SH0*gf(i,'f_dc_2')));
+    const fa=1/(1+Math.exp(-gf(i,'opacity')));
+    const c=cov3d(qx,qy,qz,qw,sx,sy,sz),o=i*STRIDE;
+    d[o]=x;d[o+1]=y;d[o+2]=z;
+    d[o+3]=c[0];d[o+4]=c[1];d[o+5]=c[2];d[o+6]=c[3];d[o+7]=c[4];d[o+8]=c[5];
+    d[o+9]=fr;d[o+10]=fg;d[o+11]=fb;d[o+12]=fa;
+    if(i%60000===0){setProg(`Parsing PLY… ${Math.round(i/nVerts*65+5)}%`,5+i/nVerts*65);await yld();}
+  }
+  return{d,n:nVerts};
+}
+
+// ─── upload to GPU ────────────────────────────────────────
+function upload(data,n){
+  sceneData=data; nSplats=n;
+  sortIdx=new Uint32Array(n).map((_,i)=>i);
+  sortedData=new Float32Array(n*STRIDE);
+  document.getElementById('s-cnt').textContent=n>=1e6?(n/1e6).toFixed(2)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':''+n;
+  needUpload=true;
+}
+
+// ─── depth sort (main thread, async) ──────────────────────
+async function doSort(){
+  if(!sceneData||sortRunning)return;
+  sortRunning=true;
+  const n=nSplats,D=sceneData,S=STRIDE;
+  const [cx,cy,cz]=camPos;
+  const depths=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const dx=D[i*S]-cx,dy=D[i*S+1]-cy,dz=D[i*S+2]-cz;
+    depths[i]=dx*dx+dy*dy+dz*dz;
+  }
+  await yld();
+  const idx=sortIdx;
+  for(let i=0;i<n;i++)idx[i]=i;
+  idx.sort((a,b)=>depths[b]-depths[a]);
+  // reorder into sortedData
+  for(let i=0;i<n;i++){
+    const src=idx[i]*S,dst=i*S;
+    for(let j=0;j<S;j++)sortedData[dst+j]=D[src+j];
+  }
+  needUpload=true;
+  sortRunning=false;
+  if(sortQueued){sortQueued=false;schedSort();}
+}
+
+function schedSort(){
+  if(!OPT.sort||!sceneData)return;
+  if(sortRunning){sortQueued=true;return;}
+  doSort();
+}
+
+// ─── GL init ──────────────────────────────────────────────
+function initGL(){
+  prog=mkProg(VS_SRC,FS_SRC);
+  gridProg=mkProg(GRID_VS,GRID_FS);
+  axesProg=mkProg(AXES_VS,AXES_FS);
+
+  aLoc.aPos   =gl.getAttribLocation(prog,'aPos');
+  aLoc.aCovA  =gl.getAttribLocation(prog,'aCovA');
+  aLoc.aCovB  =gl.getAttribLocation(prog,'aCovB');
+  aLoc.aRGBA  =gl.getAttribLocation(prog,'aRGBA');
+
+  for(const n of['uView','uProj','uRes','uSplatSz','uOpacity','uExposure','uTone','uGamma','uContrast','uSat'])
+    uLoc[n]=gl.getUniformLocation(prog,n);
+
+  splatBuf=gl.createBuffer();
+
+  // Standard pre-multiplied alpha blending — works correctly on any background
+  gl.enable(gl.BLEND);
+  gl.blendEquation(gl.FUNC_ADD);
+  gl.blendFuncSeparate(
+    gl.ONE, gl.ONE_MINUS_SRC_ALPHA,   // RGB: src_premult + dst*(1-alpha)
+    gl.ONE, gl.ONE_MINUS_SRC_ALPHA    // A
+  );
+  gl.disable(gl.DEPTH_TEST);
+}
+
+// ─── render loop ──────────────────────────────────────────
+function buildCam(){
+  const {theta,phi,radius,tx,ty,tz}=CAM;
+  const cp=Math.cos(phi),sp=Math.sin(phi),ct=Math.cos(theta),st=Math.sin(theta);
+  camPos=[tx+radius*cp*st, ty+radius*sp, tz+radius*cp*ct];
+  const W=canvas.width||1,H=canvas.height||1;
+  projMat=mkPersp(OPT.fov,W/H,0.01,2000);
+  viewMat=mkLookAt(camPos,[tx,ty,tz],[0,1,0]);
+}
+
+function fly(){
+  if(!Object.values(keys).some(Boolean))return;
+  const spd=0.02*OPT.camSpd;
+  const fwd=norm3(sub3([CAM.tx,CAM.ty,CAM.tz],camPos));
+  const rgt=norm3(cross(fwd,[0,1,0]));
+  let m=[0,0,0];
+  if(keys['w']||keys['ArrowUp'])   m=add3(m,scl3(fwd,spd));
+  if(keys['s']||keys['ArrowDown']) m=add3(m,scl3(fwd,-spd));
+  if(keys['a']||keys['ArrowLeft']) m=add3(m,scl3(rgt,-spd));
+  if(keys['d']||keys['ArrowRight'])m=add3(m,scl3(rgt,spd));
+  if(keys['e'])m=add3(m,[0,spd,0]);
+  if(keys['q'])m=add3(m,[0,-spd,0]);
+  CAM.tx+=m[0];CAM.ty+=m[1];CAM.tz+=m[2];
+}
+
+function render(now){
+  requestAnimationFrame(render);
+
+  fpsFrames++;
+  if(now-fpsLast>500){
+    fpsCur=Math.round(fpsFrames/((now-fpsLast)/1000));
+    fpsFrames=0;fpsLast=now;
+    document.getElementById('fps-el').textContent=fpsCur+' fps';
+    document.getElementById('s-fps').textContent=fpsCur;
+  }
+
+  const W=canvas.clientWidth,H=canvas.clientHeight;
+  if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;gl.viewport(0,0,W,H);}
+
+  fly();
+  buildCam();
+
+  // trigger sort on camera movement
+  const cp=camPos;
+  const moved=Math.hypot(cp[0]-lastSortCam[0],cp[1]-lastSortCam[1],cp[2]-lastSortCam[2])>0.04;
+  if(moved&&loaded&&now-lastSortTime>120){
+    lastSortCam=[...cp];lastSortTime=now;schedSort();
+  }
+
+  const t0=performance.now();
+  gl.clearColor(OPT.bgR,OPT.bgG,OPT.bgB,1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+
+  if(!loaded)return;
+
+  // upload sorted buffer to GPU
+  if(needUpload&&sortedData){
+    needUpload=false;
+    gl.bindBuffer(gl.ARRAY_BUFFER,splatBuf);
+    gl.bufferData(gl.ARRAY_BUFFER,sortedData,gl.DYNAMIC_DRAW);
+  }
+
+  // grid
+  if(OPT.grid){
+    gl.useProgram(gridProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(gridProg,'uView'),false,viewMat);
+    gl.uniformMatrix4fv(gl.getUniformLocation(gridProg,'uProj'),false,projMat);
+    gl.drawArrays(gl.LINES,0,164);
+  }
+
+  // splats
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER,splatBuf);
+
+  const B=STRIDE*4; // bytes per splat
+  function setAttr(loc,size,off){
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc,size,gl.FLOAT,false,B,off*4);
+    gl.vertexAttribDivisor(loc,1);
+  }
+  setAttr(aLoc.aPos, 3, 0);
+  setAttr(aLoc.aCovA,3, 3);
+  setAttr(aLoc.aCovB,3, 6);
+  setAttr(aLoc.aRGBA,4, 9);
+
+  gl.uniformMatrix4fv(uLoc.uView,false,viewMat);
+  gl.uniformMatrix4fv(uLoc.uProj,false,projMat);
+  gl.uniform2f(uLoc.uRes,canvas.width,canvas.height);
+  gl.uniform1f(uLoc.uSplatSz,OPT.splatSz);
+  gl.uniform1f(uLoc.uOpacity,OPT.opacity);
+  gl.uniform1f(uLoc.uExposure,OPT.exposure);
+  gl.uniform1i(uLoc.uTone,OPT.tone);
+  gl.uniform1f(uLoc.uGamma,OPT.gamma);
+  gl.uniform1f(uLoc.uContrast,OPT.contrast);
+  gl.uniform1f(uLoc.uSat,OPT.sat);
+
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,nSplats);
+
+  // reset divisors
+  [aLoc.aPos,aLoc.aCovA,aLoc.aCovB,aLoc.aRGBA].forEach(l=>gl.vertexAttribDivisor(l,0));
+
+  // axes
+  if(OPT.axes){
+    gl.useProgram(axesProg);
+    gl.uniformMatrix4fv(gl.getUniformLocation(axesProg,'uView'),false,viewMat);
+    gl.uniformMatrix4fv(gl.getUniformLocation(axesProg,'uProj'),false,projMat);
+    gl.drawArrays(gl.LINES,0,6);
+  }
+
+  document.getElementById('s-ms').textContent=(performance.now()-t0).toFixed(1);
+  document.getElementById('caminf').textContent=`pos: ${camPos.map(v=>v.toFixed(2)).join(' ')}\nfov: ${OPT.fov}°`;
+}
+
+// ─── file loading ──────────────────────────────────────────
+async function loadSceneFile(file){
+  const ext=file.name.split('.').pop().toLowerCase();
+  document.getElementById('fname').textContent=file.name;
+  setDot('loading');showProg(true,'Reading…',3);
+  try{
+    const buf=await file.arrayBuffer();
+    let res;
+    if(ext==='splat'||ext==='ksplat')res=await parseSplat(buf);
+    else if(ext==='ply')res=await parsePLY(buf);
+    else throw new Error('Unsupported format: .'+ext);
+    setProg('Uploading to GPU…',88);await yld();
+    upload(res.d,res.n);
+    document.getElementById('s-fmt').textContent=ext.toUpperCase();
+    showProg(false);hideDropzone();setDot('ready');loaded=true;
+    schedSort();
+    toast(`Loaded ${res.n.toLocaleString()} Gaussians`);
+  }catch(e){showProg(false);setDot('error');showErr(e.message);console.error(e);}
+}
+
+// ─── demo scene ───────────────────────────────────────────
+function hsl2rgb(h,s,l){
+  const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q;
+  const f=(t)=>{t=(t%1+1)%1;if(t<1/6)return p+(q-p)*6*t;if(t<.5)return q;if(t<2/3)return p+(q-p)*(2/3-t)*6;return p;};
+  return[f(h+1/3),f(h),f(h-1/3)];
+}
+async function loadDemo(){
+  showProg(true,'Building demo…',5);
+  await yld();
+  const n=160000,d=new Float32Array(n*STRIDE);
+  for(let i=0;i<n;i++){
+    const t=i/n,obj=Math.floor(t*6);
+    let x,y,z,sx,sy,sz,r,g,b,a,qx=0,qy=0,qz=0,qw=1;
+    if(obj===0){// orange sphere
+      const phi=Math.acos(1-2*Math.random()),th=Math.random()*Math.PI*2,rad=.85+Math.random()*.05;
+      x=rad*Math.sin(phi)*Math.cos(th)-1.8;y=rad*Math.cos(phi);z=rad*Math.sin(phi)*Math.sin(th);
+      sx=sy=sz=.012+Math.random()*.006;r=.95;g=.45;b=.15;a=.75+Math.random()*.25;
+    }else if(obj===1){// teal torus
+      const u=Math.random()*Math.PI*2,v=Math.random()*Math.PI*2;
+      x=(1+.38*Math.cos(v))*Math.cos(u)+1.8;y=(1+.38*Math.cos(v))*Math.sin(u)-.4;z=.38*Math.sin(v);
+      sx=sy=sz=.01+Math.random()*.006;r=.15;g=.75;b=.95;a=.7+Math.random()*.3;
+    }else if(obj===2){// green helix
+      const h=(Math.random()-.5)*3,ang=h*2,cr=.15+Math.random()*.1;
+      x=cr*Math.cos(ang);y=h;z=cr*Math.sin(ang)+2.2;sx=.012;sy=.025;sz=.012;r=.5;g=.92;b=.3;a=.8;
+      qy=Math.sin(ang*.5);qw=Math.cos(ang*.5);
+    }else if(obj===3){// ground plane
+      x=(Math.random()-.5)*10;y=-1.3+Math.random()*.03;z=(Math.random()-.5)*10;
+      sx=.05;sy=.003;sz=.05;r=.28;g=.26;b=.23;a=.92;
+    }else if(obj===4){// colorful particles
+      x=(Math.random()-.5)*7;y=(Math.random()-.5)*2.5+.5;z=(Math.random()-.5)*7;
+      sx=sy=sz=.003+Math.random()*.01;
+      const[rr,gg,bb]=hsl2rgb(Math.random(),.7,.6);r=rr;g=gg;b=bb;a=.4+Math.random()*.4;
+    }else{// star field
+      const phi=Math.acos(1-2*Math.random()),th=Math.random()*Math.PI*2,rad=7+Math.random();
+      x=rad*Math.sin(phi)*Math.cos(th);y=rad*Math.cos(phi);z=rad*Math.sin(phi)*Math.sin(th);
+      sx=sy=sz=.002+Math.random()*.006;r=g=b=.8+Math.random()*.2;a=.5+Math.random()*.5;
+    }
+    x+=(Math.random()-.5)*.01;y+=(Math.random()-.5)*.01;z+=(Math.random()-.5)*.01;
+    const cv=cov3d(qx,qy,qz,qw,sx,sy,sz),o=i*STRIDE;
+    d[o]=x;d[o+1]=y;d[o+2]=z;
+    d[o+3]=cv[0];d[o+4]=cv[1];d[o+5]=cv[2];d[o+6]=cv[3];d[o+7]=cv[4];d[o+8]=cv[5];
+    d[o+9]=r;d[o+10]=g;d[o+11]=b;d[o+12]=a;
+    if(i%50000===0){setProg(`Building… ${Math.round(i/n*75+5)}%`,5+i/n*75);await yld();}
+  }
+  setProg('Uploading…',90);await yld();
+  upload(d,n);
+  document.getElementById('s-fmt').textContent='DEMO';
+  document.getElementById('fname').textContent='demo-scene.splat';
+  showProg(false);hideDropzone();setDot('ready');loaded=true;
+  schedSort();toast(`Demo loaded — ${n.toLocaleString()} Gaussians`);
+}
+
+// ─── controls ──────────────────────────────────────────────
+canvas.addEventListener('mousedown',e=>{mouse={down:true,btn:e.button,lx:e.clientX,ly:e.clientY};e.preventDefault();});
+canvas.addEventListener('contextmenu',e=>e.preventDefault());
+window.addEventListener('mouseup',()=>{mouse.down=false;});
+window.addEventListener('mousemove',e=>{
+  if(!mouse.down)return;
+  const dx=e.clientX-mouse.lx,dy=e.clientY-mouse.ly;
+  mouse.lx=e.clientX;mouse.ly=e.clientY;
+  if(mouse.btn===0&&!e.shiftKey){
+    CAM.theta-=dx*.006;CAM.phi=Math.max(-1.55,Math.min(1.55,CAM.phi+dy*.006));
+  }else{
+    const fwd=norm3(sub3([CAM.tx,CAM.ty,CAM.tz],camPos));
+    const rgt=norm3(cross(fwd,[0,1,0]));
+    const up2=cross(rgt,fwd);
+    const ps=CAM.radius*.0015;
+    CAM.tx-=rgt[0]*dx*ps;CAM.ty-=rgt[1]*dx*ps;CAM.tz-=rgt[2]*dx*ps;
+    CAM.tx+=up2[0]*dy*ps;CAM.ty+=up2[1]*dy*ps;CAM.tz+=up2[2]*dy*ps;
+  }
+});
+canvas.addEventListener('wheel',e=>{CAM.radius*=1+e.deltaY*.001;CAM.radius=Math.max(.05,Math.min(500,CAM.radius));e.preventDefault();},{passive:false});
+canvas.addEventListener('touchstart',e=>{
+  if(e.touches.length===2)pinch0=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+  else mouse={down:true,btn:0,lx:e.touches[0].clientX,ly:e.touches[0].clientY};
+  e.preventDefault();},{passive:false});
+canvas.addEventListener('touchmove',e=>{
+  if(e.touches.length===2){const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);CAM.radius*=pinch0/d;CAM.radius=Math.max(.05,Math.min(500,CAM.radius));pinch0=d;}
+  else if(e.touches.length===1){const dx=e.touches[0].clientX-mouse.lx,dy=e.touches[0].clientY-mouse.ly;mouse.lx=e.touches[0].clientX;mouse.ly=e.touches[0].clientY;CAM.theta-=dx*.006;CAM.phi=Math.max(-1.55,Math.min(1.55,CAM.phi+dy*.006));}
+  e.preventDefault();},{passive:false});
+canvas.addEventListener('touchend',()=>{mouse.down=false;});
+window.addEventListener('keydown',e=>{keys[e.key]=true;if(e.key==='r'||e.key==='R')resetCam();if(e.key==='p'||e.key==='P')screenshot();});
+window.addEventListener('keyup',e=>{keys[e.key]=false;});
+
+// drag/drop
+const vp=document.getElementById('vp');
+vp.addEventListener('dragover',e=>{e.preventDefault();document.getElementById('drop').classList.add('over');});
+vp.addEventListener('dragleave',()=>document.getElementById('drop').classList.remove('over'));
+vp.addEventListener('drop',e=>{e.preventDefault();document.getElementById('drop').classList.remove('over');if(e.dataTransfer.files[0])loadSceneFile(e.dataTransfer.files[0]);});
+function openFile(){document.getElementById('fi').click();}
+function onFileInput(e){if(e.target.files[0])loadSceneFile(e.target.files[0]);}
+
+// ─── slider bindings ───────────────────────────────────────
+function bind(id,vid,key,fmt){
+  document.getElementById(id).addEventListener('input',function(){
+    const v=parseFloat(this.value);OPT[key]=v;
+    document.getElementById(vid).textContent=fmt?fmt(v):v.toFixed(2);
+  });
+}
+bind('r-sz','v-sz','splatSz');
+bind('r-op','v-op','opacity');
+bind('r-ex','v-ex','exposure');
+bind('r-gam','v-gam','gamma');
+bind('r-con','v-con','contrast');
+bind('r-sat','v-sat','sat');
+bind('r-fov','v-fov','fov',v=>Math.round(v)+'°');
+bind('r-spd','v-spd','camSpd',v=>v.toFixed(1));
+document.getElementById('r-tone').addEventListener('change',e=>OPT.tone=parseInt(e.target.value));
+
+function togOpt(btn,k){btn.classList.toggle('on');OPT[k]=btn.classList.contains('on');if(k==='sort'&&OPT.sort)schedSort();}
+function setBg(hex,el){
+  document.querySelectorAll('.cpb').forEach(p=>p.classList.remove('on'));el.classList.add('on');
+  OPT.bgR=parseInt(hex.slice(1,3),16)/255;OPT.bgG=parseInt(hex.slice(3,5),16)/255;OPT.bgB=parseInt(hex.slice(5,7),16)/255;
+}
+function resetCam(){Object.assign(CAM,{theta:0,phi:0.3,radius:5,tx:0,ty:0,tz:0});toast('Camera reset');}
+function screenshot(){const a=document.createElement('a');a.download='splatview-'+Date.now()+'.png';a.href=canvas.toDataURL();a.click();toast('Screenshot saved');}
+function toggleFS(){if(!document.fullscreenElement)document.getElementById('app').requestFullscreen();else document.exitFullscreen();}
+function toggleSB(){sbOpen=!sbOpen;document.getElementById('sidebar').classList.toggle('off',!sbOpen);document.getElementById('stog').textContent=sbOpen?'‹':'›';}
+
+// ─── UI helpers ────────────────────────────────────────────
+function showProg(show,lbl,pct){
+  document.getElementById('prog').style.display=show?'flex':'none';
+  if(lbl)document.getElementById('p-lbl').textContent=lbl;
+  if(pct!=null)document.getElementById('p-bar').style.width=pct+'%';
+}
+function setProg(lbl,pct){document.getElementById('p-lbl').textContent=lbl;if(pct!=null)document.getElementById('p-bar').style.width=pct+'%';}
+function hideDropzone(){document.getElementById('drop').classList.add('gone');}
+function showErr(msg){const e=document.getElementById('errmsg');e.textContent='⚠ '+msg;e.style.display='block';setTimeout(()=>e.style.display='none',6000);}
+function setDot(s){document.getElementById('dot').className='dot '+s;}
+let _tt;
+function toast(msg){const e=document.getElementById('toast');e.textContent=msg;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),3000);}
+function yld(){return new Promise(r=>setTimeout(r,0));}
+
+// ─── boot ─────────────────────────────────────────────────
+initGL();
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
